@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Smart Tasks Manager — Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;600;700&display=swap" rel="stylesheet">
+
+<style>
+    body, * {
+    text-align: right !important;
+}
+
+:root{
+   
+  --bg:#0f1720; --card:#14171b; --muted:#9aa3b2; --accent:#4c8bf5; --success:#3ad66e; --danger:#e04646;
+  --glass: rgba(255,255,255,0.03);
+  --text:#e6eef6;
+}
+
+/* Light theme variables (will be applied by .light class on body) */
+body.light { --bg:#f4f7fb; --card:#ffffff; --muted:#6b7280; --accent:#2563eb; --success:#16a34a; --danger:#dc2626; --glass: rgba(0,0,0,0.03); --text:#0b1220; }
+
+*{box-sizing:border-box}
+body{
+  margin:0; font-family:"Cairo",sans-serif; background:var(--bg); color:var(--text);
+  -webkit-font-smoothing:antialiased; -moz-osx-font-smoothing:grayscale;
+}
+.app {
+  max-width:1100px; margin:28px auto; padding:20px;
+}
+.header {
+  display:flex; gap:12px; align-items:center; justify-content:space-between; margin-bottom:18px;
+}
+.brand { font-size:20px; font-weight:700; }
+.controls { display:flex; gap:10px; align-items:center; }
+
+/* Search/input */
+.input {
+  background:var(--card); padding:10px 12px; border-radius:10px; box-shadow:0 1px 0 rgba(0,0,0,0.2);
+  border:1px solid rgba(255,255,255,0.02);
+  color:var(--text);
+}
+.btn {
+  background:var(--accent); color:white; border:none; padding:9px 12px; border-radius:10px; cursor:pointer; font-weight:600;
+}
+.btn.ghost { background:transparent; border:1px solid rgba(255,255,255,0.06); color:var(--text); }
+
+/* Layout */
+.grid {
+  display:grid; grid-template-columns: 320px 1fr; gap:16px;
+}
+
+/* Sidebar / dashboard */
+.sidebar {
+  background:linear-gradient(180deg,var(--card), rgba(0,0,0,0.02)); padding:16px; border-radius:12px;
+  border:1px solid rgba(255,255,255,0.03);
+}
+.kpi { display:flex; gap:10px; align-items:center; justify-content:space-between; margin-bottom:12px; }
+.kpi .title { color:var(--muted); font-size:13px; }
+.kpi .value { font-size:20px; font-weight:700; }
+
+/* Progress */
+.progress {
+  background: rgba(0,0,0,0.08); border-radius:10px; height:12px; overflow:hidden; margin-top:8px;
+}
+.progress .bar { height:100%; width:0%; background:linear-gradient(90deg,var(--accent), #7b61ff); border-radius:10px; transition:width .4s cubic-bezier(.2,.8,.2,1); }
+
+/* New Task + Filters */
+.panel { background:var(--card); padding:12px; border-radius:12px; margin-bottom:12px; border:1px solid rgba(255,255,255,0.02); }
+.field { margin-bottom:8px; }
+.field input, .field textarea, .field select {
+  width:100%; padding:10px; border-radius:8px; border:1px solid rgba(255,255,255,0.04); background:transparent; color:var(--text);
+}
+
+/* Tasks list */
+.content { padding:0; }
+.tasks {
+  display:grid; gap:12px;
+}
+.task-card {
+  background: linear-gradient(180deg, rgba(255,255,255,0.02), rgba(0,0,0,0.03));
+  padding:14px; border-radius:12px; display:flex; justify-content:space-between; align-items:flex-start; border:1px solid rgba(255,255,255,0.02);
+}
+.task-left { max-width:70%; }
+.task-title { font-weight:700; margin-bottom:6px; font-size:16px; }
+.task-desc { color:var(--muted); font-size:13px; margin-bottom:8px; }
+.badge { display:inline-block; padding:6px 8px; border-radius:8px; font-weight:700; font-size:12px; margin-left:8px; }
+.badge.pending { background: #f59e0b10; color:#f59e0b; }
+.badge.completed { background: #16a34a15; color:#16a34a; }
+.badge.high { background:#fee2e2; color:var(--danger); border:1px solid rgba(0,0,0,0.04); }
+.btns { display:flex; gap:8px; margin-top:6px; }
+.small { padding:7px 9px; border-radius:8px; font-size:13px; cursor:pointer; border:none; }
+
+/* footer */
+.footer { margin-top:18px; text-align:center; color:var(--muted); font-size:13px; }
+
+/* Responsive */
+@media (max-width:900px){
+  .grid { grid-template-columns: 1fr; }
+  .sidebar { order:2; }
+}
+</style>
+</head>
+
+<body>
+
+<div class="app">
+  <div class="header">
+    <div class="brand">Smart Tasks Manager</div>
+    <div class="controls">
+      <input id="searchInput" class="input" placeholder="ابحث عن مهمة..." oninput="loadTasks()" />
+      <button class="btn" onclick="openNew()">+ مهمة جديدة</button>
+      <button class="btn ghost" id="themeToggle" onclick="toggleTheme()">Light</button>
+    </div>
+  </div>
+
+  <div class="grid">
+    <!-- Sidebar / Dashboard -->
+    <aside class="sidebar">
+      <div class="panel">
+        <div class="kpi">
+          <div><div class="title">إجمالي المهام</div><div id="totalCount" class="value">0</div></div>
+          <div><div class="title">مكتملة</div><div id="completedCount" class="value">0</div></div>
+        </div>
+
+        <div class="kpi">
+          <div><div class="title">قيد التنفيذ</div><div id="pendingCount" class="value">0</div></div>
+          <div><div class="title">المهام المتأخرة</div><div id="overdueCount" class="value">0</div></div>
+        </div>
+
+        <div style="margin-top:12px">
+          <div class="title" style="margin-bottom:6px">نسبة الإنجاز</div>
+          <div class="progress"><div id="progBar" class="bar" style="width:0%"></div></div>
+          <div style="margin-top:8px; color:var(--muted)" id="progText">0%</div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h4 style="margin:0 0 8px 0">فلترة</h4>
+        <div class="field">
+          <select id="filterStatus" onchange="loadTasks()">
+            <option value="">الكل</option>
+            <option value="pending">قيد التنفيذ</option>
+            <option value="completed">مكتملة</option>
+          </select>
+        </div>
+        <div class="field">
+          <select id="filterPriority" onchange="loadTasks()">
+            <option value="">الكل</option>
+            <option value="high">عالية</option>
+            <option value="medium">متوسطة</option>
+            <option value="low">منخفضة</option>
+          </select>
+        </div>
+        <div style="text-align:center; margin-top:8px">
+          <button class="btn" onclick="clearFilters()">مسح الفلاتر</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main content -->
+    <main class="content">
+      <div class="panel" style="margin-bottom:14px;">
+        <strong>لوحة المهام</strong>
+        <div style="color:var(--muted); margin-top:6px; font-size:13px">عرض سريع للمهام ومهام اليوم</div>
+      </div>
+
+      <div id="tasksContainer" class="tasks"></div>
+
+      <div class="footer">Smart Tasks Manager </div>
+    </main>
+  </div>
+</div>
+
+<!-- Modal (simple) -->
+<div id="modal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.6); align-items:center; justify-content:center;">
+  <div style="width:420px; max-width:95%; background:var(--card); padding:16px; border-radius:12px; border:1px solid rgba(255,255,255,0.03);">
+    <h3 id="modalTitle">مهمة جديدة</h3>
+    <input id="taskId" type="hidden" />
+    <div class="field"><input id="titleInput" placeholder="عنوان المهمة" /></div>
+    <div class="field"><textarea id="descInput" rows="4" placeholder="وصف المهمة"></textarea></div>
+    <div class="field">
+      <select id="priorityInput"><option value="low">منخفضة</option><option value="medium" selected>متوسطة</option><option value="high">عالية</option></select>
+    </div>
+    <div class="field"><input id="dueInput" type="date" /></div>
+    <div style="display:flex; gap:8px;">
+      <button class="btn" onclick="saveTask()">حفظ</button>
+      <button class="btn ghost" onclick="closeModal()">إلغاء</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ======== ضع هنا بيانات Supabase (استبدلي القيم) ======== */
+const { createClient } = supabase;
+/* ----- استبدلي السطرين التاليين بقيم مشروعك ----- */
+const supabaseUrl = "https://wtljzwdxzsmzyxnlzwcf.supabase.co";
+const supabaseKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Ind0bGp6d2R4enNtenl4bmx6d2NmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjUwNjEyNzAsImV4cCI6MjA4MDYzNzI3MH0.YhnRo2SOVZUudLErFtVIcJpKagcQtOehFzBVW8xv0rU";
+/* ======================================================= */
+
+const db = createClient(supabaseUrl, supabaseKey);
+
+/* Theme handling */
+const themeBtn = document.getElementById('themeToggle');
+function toggleTheme(){
+  document.body.classList.toggle('light');
+  themeBtn.textContent = document.body.classList.contains('light') ? 'Dark' : 'Light';
+}
+/* Initialize with dark by default (no class) */
+
+/* Modal controls */
+function openNew(){
+  document.getElementById('modalTitle').textContent = 'إضافة مهمة جديدة';
+  document.getElementById('taskId').value = '';
+  document.getElementById('titleInput').value = '';
+  document.getElementById('descInput').value = '';
+  document.getElementById('priorityInput').value = 'medium';
+  document.getElementById('dueInput').value = '';
+  document.getElementById('modal').style.display = 'flex';
+}
+function openEdit(task){
+  document.getElementById('modalTitle').textContent = 'تعديل المهمة';
+  document.getElementById('taskId').value = task.id;
+  document.getElementById('titleInput').value = task.title;
+  document.getElementById('descInput').value = task.description || '';
+  document.getElementById('priorityInput').value = task.priority || 'medium';
+  document.getElementById('dueInput').value = task.due_date ? task.due_date.split('T')[0] : '';
+  document.getElementById('modal').style.display = 'flex';
+}
+function closeModal(){ document.getElementById('modal').style.display = 'none'; }
+
+/* Filters & Search */
+function clearFilters(){
+  document.getElementById('filterStatus').value = '';
+  document.getElementById('filterPriority').value = '';
+  document.getElementById('searchInput').value = '';
+  loadTasks();
+}
+
+/* Load tasks and display */
+async function loadTasks(){
+  const status = document.getElementById('filterStatus').value;
+  const priority = document.getElementById('filterPriority').value;
+  const q = document.getElementById('searchInput').value.trim();
+
+  let query = db.from('tasks').select('*');
+
+  if(status) query = query.eq('status', status);
+  if(priority) query = query.eq('priority', priority);
+  if(q) {
+    // simple search on title or description
+    query = query.or(`title.ilike.%${q}%,description.ilike.%${q}%`);
+  }
+
+  const { data, error } = await query.order('created_at', { ascending: false });
+
+  if(error){ console.error(error); return; }
+  renderTasks(data || []);
+  updateKPI(data || []);
+}
+
+/* Render tasks list */
+function renderTasks(tasks){
+  const container = document.getElementById('tasksContainer');
+  container.innerHTML = '';
+  if(tasks.length === 0){
+    container.innerHTML = '<div class="panel" style="text-align:center; padding:18px;">لا توجد مهام لعرضها</div>';
+    return;
+  }
+
+  tasks.forEach(t => {
+    const div = document.createElement('div');
+    div.className = 'task-card';
+    div.innerHTML = `
+      <div class="task-left">
+        <div style="display:flex;align-items:center;gap:8px">
+          <div class="task-title">${escapeHtml(t.title)}</div>
+          <div class="badge ${t.status}">${t.status === 'completed' ? 'مكتملة' : 'قيد التنفيذ'}</div>
+          <div class="badge ${t.priority}">${t.priority === 'high' ? 'عالية' : t.priority === 'medium' ? 'متوسطة' : 'منخفضة'}</div>
+        </div>
+        <div class="task-desc">${escapeHtml(t.description || '')}</div>
+        <div style="color:var(--muted); font-size:13px">تاريخ الإنشاء: ${new Date(t.created_at).toLocaleString()}</div>
+        ${t.due_date ? `<div style="color:var(--muted); font-size:13px">الموعد النهائي: ${new Date(t.due_date).toLocaleDateString()}</div>` : ''}
+        <div class="btns">
+          <button class="small" onclick="openEdit(${encodeURIComponent(JSON.stringify(t))})">✏ تعديل</button>
+          <button class="small" onclick="toggleStatus(${t.id}, '${t.status}')">${t.status === 'completed' ? 'إرجاع' : 'إنهاء'}</button>
+          <button class="small" style="background:var(--danger); color:white;" onclick="deleteTask(${t.id})">حذف</button>
+        </div>
+      </div>
+    `;
+    container.appendChild(div);
+  });
+}
+
+/* Utility escape */
+function escapeHtml(text){ return (text+'').replace(/[&<>"'`=\/]/g, function(s){ return '&#'+s.charCodeAt(0)+';'; }); }
+
+/* Save task (insert or update) */
+async function saveTask(){
+  const id = document.getElementById('taskId').value;
+  const title = document.getElementById('titleInput').value.trim();
+  const desc = document.getElementById('descInput').value.trim();
+  const priority = document.getElementById('priorityInput').value;
+  const due = document.getElementById('dueInput').value || null;
+
+  if(!title){ alert('أدخل عنوان المهمة'); return; }
+
+  if(id){
+    const { error } = await db.from('tasks').update({ title, description:desc, priority, due_date: due }).eq('id', id);
+    if(error){ console.error(error); alert('فشل التحديث'); return; }
+  } else {
+    const { error } = await db.from('tasks').insert([{ title, description:desc, priority, due_date: due }]);
+    if(error){ console.error(error); alert('فشل الحفظ'); return; }
+  }
+
+  closeModal();
+  loadTasks();
+}
+
+/* Toggle status */
+async function toggleStatus(id, current){
+  const newStatus = current === 'completed' ? 'pending' : 'completed';
+  const { error } = await db.from('tasks').update({ status: newStatus }).eq('id', id);
+  if(error){ console.error(error); return; }
+  loadTasks();
+}
+
+/* Delete */
+async function deleteTask(id){
+  if(!confirm('هل أنت متأكدة من حذف هذه المهمة؟')) return;
+  const { error } = await db.from('tasks').delete().eq('id', id);
+  if(error){ console.error(error); return; }
+  loadTasks();
+}
+
+/* Update KPIs */
+function updateKPI(tasks){
+  const total = tasks.length;
+  const completed = tasks.filter(t => t.status === 'completed').length;
+  const pending = tasks.filter(t => t.status === 'pending').length;
+  const overdue = tasks.filter(t => {
+    if(!t.due_date) return false;
+    const due = new Date(t.due_date);
+    const today = new Date(); today.setHours(0,0,0,0);
+    return due < today && t.status !== 'completed';
+  }).length;
+  const percent = total ? Math.round((completed/total)*100) : 0;
+
+  document.getElementById('totalCount').textContent = total;
+  document.getElementById('completedCount').textContent = completed;
+  document.getElementById('pendingCount').textContent = pending;
+  document.getElementById('overdueCount').textContent = overdue;
+
+  document.getElementById('progBar').style.width = percent + '%';
+  document.getElementById('progText').textContent = percent + '%';
+}
+
+/* Small helper to accept object passed via onclick encoded string */
+function openEdit(encoded){
+  try{
+    const obj = JSON.parse(decodeURIComponent(encoded));
+    openEditModalWithObj(obj);
+  } catch(e){
+    // fallback if actual object passed (older browsers)
+    openEditModalWithObj(encoded);
+  }
+}
+function openEditModalWithObj(task){
+  // task could be object already
+  const t = typeof task === 'string' ? JSON.parse(task) : task;
+  openEdit(t);
+}
+
+/* Initial load */
+loadTasks();
+</script>
+
+</body>
+</html>
